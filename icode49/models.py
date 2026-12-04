@@ -1,8 +1,10 @@
+from rest_framework import status
 from django.db import models
 from django.contrib.auth.models import User
 from django.template.defaultfilters import slugify
 from datetime import datetime
 from icode49 import validators
+from django.core.validators import FileExtensionValidator
 
 
 
@@ -136,6 +138,7 @@ class Technology(models.Model):
 
 class PortfolioDetail(models.Model):
     category = models.ForeignKey(PortfolioCategory, verbose_name='PortfolioCategory', null=True, blank=True, on_delete=models.SET_NULL)
+    case_study = models.ForeignKey('CaseStudy', verbose_name='CaseStudy', null=True, blank=True, on_delete=models.SET_NULL, related_name='portfolios')
     title = models.CharField(max_length=500 ,verbose_name="title", null=True)
     description = models.TextField(verbose_name="Description", null=True,blank=True) 
     features = models.TextField(verbose_name="features", null=True,blank=True) 
@@ -321,3 +324,254 @@ class UAEContactUs(models.Model):
  
     def __str__(self):
         return "%s" % str(self.id)+'--email-->'+str(self.email)
+
+# =====================================================
+# IMAGE VALIDATOR
+# =====================================================
+
+IMAGE_VALIDATOR = FileExtensionValidator(allowed_extensions=['jpg', 'jpeg', 'png', 'webp', 'svg'])
+class CaseStudy(models.Model):
+
+    # -------------------------------------------------
+    # General
+    # -------------------------------------------------
+    slug = models.SlugField(max_length=500, unique=True, blank=True, null=True)
+    status = models.BooleanField(default=False)
+
+    # -------------------------------------------------
+    # SEO
+    # -------------------------------------------------
+    meta_title = models.CharField(max_length=500, null=True, blank=True)
+    meta_description = models.CharField(max_length=500, null=True, blank=True)
+    meta_keywords = models.TextField(null=True, blank=True)
+    og_title = models.CharField(max_length=500, null=True, blank=True)
+    og_description = models.CharField(max_length=500, null=True, blank=True)
+    og_image = models.ImageField(upload_to='image/caseStudy/og/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 1 - BANNER
+    # -------------------------------------------------
+
+    eyebrow_text = models.CharField(max_length=500, null=True, blank=True)
+    eyebrow_accent_text = models.CharField(max_length=500, null=True, blank=True)
+    main_title = models.CharField(max_length=500, null=True, blank=True)
+    industry_label = models.CharField(max_length=500, null=True, blank=True)
+    industry_value = models.CharField(max_length=500, null=True, blank=True)
+    cta_button_text = models.CharField(max_length=500, null=True, blank=True)
+    cta_button_link = models.CharField(max_length=500, null=True, blank=True)
+    banner_image = models.ImageField(upload_to='image/caseStudy/banner/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 2 - TEAM & WORKLOAD COUNTERS
+    # -------------------------------------------------
+
+    section_eyebrow_text = models.CharField(max_length=500, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 3 - PRODUCT VIDEO
+    # -------------------------------------------------
+
+    hls_video_url = models.URLField(max_length=1000, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 4 - STICKY NAVIGATION TABS
+    # -------------------------------------------------
+
+    challenges_tab_label = models.CharField(max_length=500, null=True, blank=True)
+    solutions_tab_label = models.CharField(max_length=500, null=True, blank=True)
+    outcomes_tab_label = models.CharField(max_length=500, null=True, blank=True)
+    tech_stack_tab_label = models.CharField(max_length=500, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 5 - CHALLENGE & SOLUTION INTRO CARDS
+    # -------------------------------------------------
+
+    # Card 1 - Challenge
+
+    challenge_card_image = models.ImageField(upload_to='image/caseStudy/challenge_card/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+    challenge_label = models.CharField(max_length=500, null=True, blank=True)
+    challenge_title = models.CharField(max_length=500, null=True, blank=True)
+    challenge_description = models.TextField(null=True, blank=True)
+
+    # Card 2 - Solution
+
+    solution_card_image = models.ImageField(upload_to='image/caseStudy/solution_card/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+    solution_label = models.CharField(max_length=500, null=True, blank=True)
+    solution_title = models.CharField(max_length=500, null=True, blank=True)
+    solution_card_description = models.TextField(null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 6 - PRODUCT CHALLENGES
+    # -------------------------------------------------
+
+    product_eyebrow_pill = models.CharField(max_length=500, null=True, blank=True)
+    product_heading = models.CharField(max_length=500, null=True, blank=True)
+    product_subtitle = models.TextField(null=True, blank=True)
+    product_illustration_image = models.ImageField(upload_to='image/caseStudy/product_illustration/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 7 - SOLUTION WE PROVIDED
+    # -------------------------------------------------
+
+    solution_eyebrow_pill = models.CharField(max_length=500, null=True, blank=True)
+    solution_heading = models.CharField(max_length=500, null=True, blank=True)
+    solution_description = models.TextField(null=True, blank=True)
+    solution_highlighted_text = models.CharField(max_length=500, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 8 - RESULTS & OUTCOMES
+    # -------------------------------------------------
+
+    outcome_eyebrow_pill = models.CharField(max_length=500, null=True, blank=True)
+    outcome_heading = models.CharField(max_length=500, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 9 - TECHNOLOGY STACK
+    # -------------------------------------------------
+
+    tech_stack_eyebrow_pill = models.CharField(max_length=500, null=True, blank=True)
+    tech_stack_heading = models.CharField(max_length=500, null=True, blank=True)
+
+    # -------------------------------------------------
+    # SECTION 10 - BOTTOM CTA
+    # -------------------------------------------------
+
+    bottom_cta_eyebrow_text = models.CharField(max_length=500, null=True, blank=True)
+    bottom_cta_eyebrow_accent_text = models.CharField(max_length=500, null=True, blank=True)
+    bottom_cta_heading = models.CharField(max_length=500, null=True, blank=True)
+    bottom_cta_button_text = models.CharField(max_length=500, null=True, blank=True)
+    bottom_cta_button_link = models.CharField(max_length=500, null=True, blank=True)
+
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'case_study'
+        ordering = ['-id']
+
+    def save(self, *args, **kwargs):
+
+        if not self.slug and self.main_title:
+
+            base_slug = slugify(self.main_title)
+            slug = base_slug
+            counter = 1
+
+            while CaseStudy.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f'{base_slug}-{counter}'
+                counter += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.main_title or self.slug or f'Case Study {self.pk}'
+
+
+# =====================================================
+# SECTION 2 - TEAM & WORKLOAD COUNTERS
+# =====================================================
+
+class CaseStudyCounter(models.Model):
+    case_study = models.ForeignKey(CaseStudy, on_delete=models.CASCADE, related_name='counters')
+    value = models.CharField(max_length=100)
+    label = models.CharField(max_length=500)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'case_study_counter'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return f'{self.value} - {self.label}'
+
+
+# =====================================================
+# SECTION 6 - PRODUCT CHALLENGE POINTS
+# =====================================================
+
+class CaseStudyChallengePoint(models.Model):
+    case_study = models.ForeignKey(CaseStudy, on_delete=models.CASCADE, related_name='challenge_points')
+    point_number = models.PositiveIntegerField(default=1)
+    description = models.TextField()
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'case_study_challenge_point'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return f'Challenge Point {self.point_number}'
+
+
+# =====================================================
+# SECTION 7 - SOLUTION STEPS
+# =====================================================
+
+class CaseStudySolutionStep(models.Model):
+    case_study = models.ForeignKey(CaseStudy, on_delete=models.CASCADE, related_name='solution_steps')
+    step_number = models.PositiveIntegerField(default=1)
+    nav_label = models.CharField(max_length=500, null=True, blank=True)
+    step_badge = models.CharField(max_length=500, null=True, blank=True)
+    step_title = models.CharField(max_length=500, null=True, blank=True)
+    step_image = models.ImageField(upload_to='image/caseStudy/solution_steps/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'case_study_solution_step'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return f'Step {self.step_number} - {self.step_title or ""}'
+
+
+# =====================================================
+# SECTION 7 - SOLUTION STEP - BULLET POINTS
+# =====================================================
+
+class CaseStudySolutionBullet(models.Model):
+    solution_step = models.ForeignKey(CaseStudySolutionStep, on_delete=models.CASCADE, related_name='bullet_points')
+    bullet_text = models.TextField()
+
+    class Meta:
+        db_table = 'case_study_solution_bullet'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.bullet_text[:100]
+
+
+# =====================================================
+# SECTION 8 - RESULTS & OUTCOMES
+# =====================================================
+
+class CaseStudyOutcome(models.Model):
+    case_study = models.ForeignKey(CaseStudy, on_delete=models.CASCADE, related_name='outcomes')
+    outcome_title = models.CharField(max_length=500)
+    icon_image = models.ImageField(upload_to='image/caseStudy/outcomes/', validators=[IMAGE_VALIDATOR], null=True, blank=True)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'case_study_outcome'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return self.outcome_title
+
+
+# =====================================================
+# SECTION 9 - TECHNOLOGY CATEGORIES
+# =====================================================
+
+class CaseStudyTechCategory(models.Model):
+    case_study = models.ForeignKey(CaseStudy, on_delete=models.CASCADE, related_name='tech_categories')
+    category_name = models.CharField(max_length=500)
+    tech_pills = models.TextField(null=True, blank=True)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'case_study_tech_category'
+        ordering = ['display_order', 'id']
+
+    def __str__(self):
+        return self.category_name

@@ -110,6 +110,15 @@ urlpatterns = [
     path('api/uae_contact_us_form/',views.uae_contact_us_form, name='uae_contact_us_form'),
     path('api/all_uae_contact_us_data/',views.all_uae_contact_us_data, name='all_uae_contact_us_data'),
 
+    ###Case Study
+    path('api/case-study/create/', views.CaseStudyCreateAPIView.as_view(), name='case-study-create'),
+    path('api/case-study/edit/', views.CaseStudyEditAPIView.as_view(), name='case-study-edit'),
+    path('api/case-study/edit/<int:pk>/', views.CaseStudyEditAPIView.as_view(), name='case-study-edit-by-id'),
+    path('api/case-study/dropdown-list/', views.CaseStudyActiveListAPIView.as_view(), name='case-study-dropdown-list'),
+    path('api/case-study/detail/<slug:slug>/', views.CaseStudyDetailBySlugAPIView.as_view(), name='case-study-detail-by-slug'),
+    path('api/case-study/', views.CaseStudyAPIView.as_view(), name='case-study-list-detail'),
+    path('api/case-study/<int:pk>/', views.CaseStudyAPIView.as_view(), name='case-study-detail'),
+
 
 ]+static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
 if not settings.DEBUG:

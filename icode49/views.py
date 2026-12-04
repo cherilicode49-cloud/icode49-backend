@@ -1,8 +1,8 @@
 
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
-import io
-from rest_framework.parsers import JSONParser
+import io, json, re
+from rest_framework.parsers import JSONParser, MultiPartParser, FormParser
 from icode49 import models
 from django.template.loader import get_template
 
@@ -18,11 +18,16 @@ from .serializer import AdminRightSerializer, AdminUserSerializer, BlogCategoryS
     TechnologySerializer, PortfolioDetailSerializer, PortfolioListSerializer, BlogDetailSlugSerializer, TestimonialDetailSerializer, \
     ServiceSerializer, ContactUsSerializer, HiringDepartmentSerializer, HiringDetailSerializer, JobHiringDetailSerializer, BlogListSerializer, \
     BlogDataSerializer, FAQDetailSerializer, PageLinkOGDataSerializer, UAEBlogListSerializer, UaePortfolioDetailSerializer, \
-    UaeTestimonialDetailSerializer, UAEContactUsSerializer, UaePageLinkOGDataSerializer
+    UaeTestimonialDetailSerializer, UAEContactUsSerializer, UaePageLinkOGDataSerializer, CaseStudyCreateSerializer, CaseStudyListSerializer, CaseStudyDropdownSerializer
 
-import json
+from django.db import transaction
 from django.db.models import Q
 from django.core.mail.backends.smtp import EmailBackend
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
+from rest_framework.exceptions import ValidationError
+
 
 
 CONTACT_GODADDY_EMAIL = 'hello@icode49.com'
@@ -737,6 +742,25 @@ def all_portfolio_service(request):
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
 
+def _parse_portfolio_bool(value, default=False):
+    if isinstance(value, bool):
+        return value
+    if value in [None, "", "null", "undefined"]:
+        return default
+    return str(value).strip().lower() in ("true", "1", "yes")
+
+
+def _parse_portfolio_id_list(value):
+    if value in [None, "", "null", "undefined"]:
+        return []
+    if isinstance(value, list):
+        return [int(x) for x in value]
+    raw = str(value).strip()
+    if raw.startswith('['):
+        return [int(x) for x in json.loads(raw)]
+    return [int(x.strip()) for x in raw.split(',') if x.strip()]
+
+
 @csrf_exempt
 def portfolio_create(request):
     if request.method == 'POST':
@@ -749,6 +773,9 @@ def portfolio_create(request):
 
 
         category = python_data.get('category')
+        case_study = python_data.get('case_study')
+        if case_study in [None, "", "null", "undefined"]:
+            case_study = None
         title = python_data.get('title')
         description = python_data.get('description')
         project_duration = python_data.get('project_duration')
@@ -758,27 +785,14 @@ def portfolio_create(request):
         android_link = python_data.get('android_link')
         set_sequence = python_data.get('set_sequence')
         features = python_data.get('features')
+        is_featured = _parse_portfolio_bool(python_data.get('is_featured'), default=False)
         
 
         image = python_data.get('image')
         mobile_image = python_data.get('mobile_image')
         
-        technology = python_data.get('technology')
-        service = python_data.get('service')
-
-        if technology not in [None,"","null"]:
-            try:
-                technology = [int(x) for x in technology.split(',')]
-            except Exception as e:
-
-                technology = json.loads(technology)
- 
-        if service not in [None,"","null"]:
-            try:
-                service = [int(x) for x in service.split(',')]
-            except Exception as e:
-
-                service = json.loads(service)
+        technology = _parse_portfolio_id_list(python_data.get('technology'))
+        service = _parse_portfolio_id_list(python_data.get('service'))
         
         
         check_sequence = models.PortfolioDetail.objects.filter(set_sequence = set_sequence).count()
@@ -804,6 +818,7 @@ def portfolio_create(request):
 
         create = models.PortfolioDetail.objects.create(
             category_id = category,
+            case_study_id = case_study,
             title = title,
             description = description,
             features = features,
@@ -815,6 +830,7 @@ def portfolio_create(request):
             set_sequence = set_sequence,
             image = image,
             mobile_image = mobile_image,
+            is_featured = is_featured,
             status = 'Active'
         )
         create.save()
@@ -848,24 +864,9 @@ def portfolio_update(request):
         project_duration = python_data.get('project_duration')
         website_link = python_data.get('website_link')
         image = python_data.get('image')
-        technology = python_data.get('technology')
-        service = python_data.get('service')
+        technology = _parse_portfolio_id_list(python_data.get('technology')) if 'technology' in python_data else None
+        service = _parse_portfolio_id_list(python_data.get('service')) if 'service' in python_data else None
         set_sequence = python_data.get('set_sequence')
-
-        if technology not in [None,"","null"]:
-            try:
-                technology = [int(x) for x in technology.split(',')]
-            except Exception as e:
-
-                technology = json.loads(technology)
-
-
-        if service not in [None,"","null"]:
-            try:
-                service = [int(x) for x in service.split(',')]
-            except Exception as e:
-
-                service = json.loads(service)
                 
 
 
@@ -875,6 +876,9 @@ def portfolio_update(request):
 
             update = models.PortfolioDetail.objects.get(id = id)
             update.category_id = python_data.get('category', update.category)
+            if 'case_study' in python_data:
+                case_study_val = python_data.get('case_study')
+                update.case_study_id = None if case_study_val in [None, "", "null", "undefined"] else case_study_val
             update.title = python_data.get('title', update.title)
             update.description = python_data.get('description', update.description)
             update.features = python_data.get('features', update.features)
@@ -885,7 +889,8 @@ def portfolio_update(request):
             update.ios_link = python_data.get('ios_link', update.ios_link)
             update.android_link = python_data.get('android_link', update.android_link)
             update.set_sequence = python_data.get('set_sequence', update.set_sequence)
-            update.is_featured = python_data.get('is_featured', update.is_featured)
+            if 'is_featured' in python_data:
+                update.is_featured = _parse_portfolio_bool(python_data.get('is_featured'), default=update.is_featured)
             
             if type(python_data.get('image')) != str:
                 update.image = python_data.get('image', update.image)
@@ -895,8 +900,10 @@ def portfolio_update(request):
                         
             update.status = python_data.get('status', update.status)
             update.save()
-            update.technology.set(technology)
-            update.service.set(service)
+            if technology is not None:
+                update.technology.set(technology)
+            if service is not None:
+                update.service.set(service)
 
             after_sequence = update.set_sequence
 
@@ -949,7 +956,7 @@ def portfolio_list_web(request, slug):
     if request.method == 'POST':
         check_slug = models.Service.objects.filter(slug = slug).count()
         if check_slug == 1:
-            all_portfolio = models.PortfolioDetail.objects.filter(service__slug = slug, status = 'Active').order_by('-id')[:3]
+            all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(service__slug = slug, status = 'Active').order_by('-id')[:3]
             serialiser = PortfolioListSerializer(all_portfolio, many=True).data
             res = {
                 'statuscode' : 200,
@@ -978,7 +985,7 @@ def portfolio_list_by_category(request):
         check_category = models.PortfolioCategory.objects.filter(id = category).count()
         if check_category == 1:
 
-            all_portfolio = models.PortfolioDetail.objects.filter(category = category, is_featured = False).order_by('-id')
+            all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(category = category, is_featured = False).order_by('-id')
             serialiser = PortfolioListSerializer(all_portfolio, many=True)
             res = {
                 'statuscode' : 200,
@@ -1013,7 +1020,7 @@ def blog_list(request):
 @csrf_exempt
 def portfolio_list(request):
     if request.method == 'POST':
-        all_portfolio = models.PortfolioDetail.objects.filter(status = 'Active', is_featured = False).order_by('set_sequence')
+        all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(status = 'Active', is_featured = False).order_by('set_sequence')
         # print(all_portfolio, 'all_portfolio')
         serialiser = PortfolioListSerializer(all_portfolio, many=True)
         res = {
@@ -1028,7 +1035,7 @@ def portfolio_list(request):
 @csrf_exempt
 def featured_portfolio_list(request):
     if request.method == 'POST':
-        all_portfolio = models.PortfolioDetail.objects.filter(status = 'Active', is_featured = True).order_by('set_sequence')
+        all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(status = 'Active', is_featured = True).order_by('set_sequence')
         # print(all_portfolio, 'all_portfolio')
         serialiser = PortfolioListSerializer(all_portfolio, many=True)
         res = {
@@ -1883,22 +1890,8 @@ def uae_portfolio_create(request):
         
 
         image = python_data.get('image')
-        technology = python_data.get('technology')
-        service = python_data.get('service')
-
-        if technology not in [None,"","null"]:
-            try:
-                technology = [int(x) for x in technology.split(',')]
-            except Exception as e:
-
-                technology = json.loads(technology)
- 
-        if service not in [None,"","null"]:
-            try:
-                service = [int(x) for x in service.split(',')]
-            except Exception as e:
-
-                service = json.loads(service)
+        technology = _parse_portfolio_id_list(python_data.get('technology'))
+        service = _parse_portfolio_id_list(python_data.get('service'))
         
         
         check_sequence = models.UaePortfolioDetail.objects.filter(set_sequence = set_sequence).count()
@@ -1965,25 +1958,10 @@ def uae_portfolio_update(request):
         project_duration = python_data.get('project_duration')
         website_link = python_data.get('website_link')
         image = python_data.get('image')
-        technology = python_data.get('technology')
-        service = python_data.get('service')
+        technology = _parse_portfolio_id_list(python_data.get('technology')) if 'technology' in python_data else None
+        service = _parse_portfolio_id_list(python_data.get('service')) if 'service' in python_data else None
         set_sequence = python_data.get('set_sequence')
 
-        if technology not in [None,"","null"]:
-            try:
-                technology = [int(x) for x in technology.split(',')]
-            except Exception as e:
-
-                technology = json.loads(technology)
-
-
-        if service not in [None,"","null"]:
-            try:
-                service = [int(x) for x in service.split(',')]
-            except Exception as e:
-
-                service = json.loads(service)
-                
 
 
         check_id = models.UaePortfolioDetail.objects.filter(id = id).count()
@@ -2005,8 +1983,10 @@ def uae_portfolio_update(request):
             
             update.status = python_data.get('status', update.status)
             update.save()
-            update.technology.set(technology)
-            update.service.set(service)
+            if technology is not None:
+                update.technology.set(technology)
+            if service is not None:
+                update.service.set(service)
 
             after_sequence = update.set_sequence
 
@@ -2350,3 +2330,610 @@ def page_link_data_uae(request):
                 }
             json_data = JSONRenderer().render(res)
             return HttpResponse(json_data, content_type= 'application/json')
+
+
+def _match_existing_image(raw_value, existing_names):
+    """Return matching stored relative path if raw_value refers to an existing media file."""
+    if not isinstance(raw_value, str):
+        return None
+    cleaned = raw_value.strip()
+    if not cleaned:
+        return None
+    for name in existing_names:
+        if cleaned == name or cleaned.endswith(name):
+            return name
+    return None
+
+
+def _resolve_nested_images(items, existing_by_id, image_attr, file_indices):
+    """Preserve existing nested images when kept by URL/path or matching child ID."""
+    preserved = {}
+    existing_names = set(existing_by_id.values())
+
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict) or idx in file_indices:
+            continue
+
+        if image_attr in item:
+            val = item[image_attr]
+            if val in ('', None, 'null'):
+                item[image_attr] = None
+            else:
+                matched_name = _match_existing_image(val, existing_names)
+                if matched_name:
+                    preserved[idx] = matched_name
+                    item.pop(image_attr, None)
+        else:
+            raw_child_id = item.get('id')
+            try:
+                child_id = int(raw_child_id) if raw_child_id is not None else None
+            except (TypeError, ValueError):
+                child_id = None
+            if child_id in existing_by_id:
+                preserved[idx] = existing_by_id[child_id]
+
+    return preserved
+
+
+def _parse_case_study_payload(request, instance=None):
+    """Parse multipart/JSON CaseStudy payload and attach uploaded or preserved images."""
+    if hasattr(request.data, 'dict'):
+        data = request.data.dict()
+    else:
+        data = dict(request.data)
+
+    dynamic_fields = ['counters', 'challenge_points', 'solution_steps', 'outcomes', 'tech_categories']
+    for field in dynamic_fields:
+        value = data.get(field)
+        if isinstance(value, str):
+            try:
+                data[field] = json.loads(value)
+            except json.JSONDecodeError:
+                raise ValidationError({field: 'Invalid JSON format.'})
+
+    for field in ('solution_steps', 'outcomes'):
+        if field in data and not isinstance(data[field], list):
+            raise ValidationError({field: 'Must be a JSON array.'})
+
+    nested_indexed_patterns = [
+        (re.compile(r'^(?:solution_steps\[(\d+)\]\.(?:step_image|stepImage|image)|solution_steps\[(\d+)\]\[(?:step_image|stepImage|image)\]|solution_steps\.(\d+)\.(?:step_image|stepImage|image)|(?:step_image|step_images|solution_step_image|solution_step_images)\[(\d+)\]|(?:step_image|solution_step_image)_(\d+))$'), 'solution_steps', 'step_image', 'Invalid solution step index.'),
+        (re.compile(r'^(?:outcomes\[(\d+)\]\.(?:icon_image|iconImage|image)|outcomes\[(\d+)\]\[(?:icon_image|iconImage|image)\]|outcomes\.(\d+)\.(?:icon_image|iconImage|image)|(?:icon_image|icon_images|outcome_image|outcome_images|outcome_icon_image)\[(\d+)\]|(?:icon_image|outcome_image)_(\d+))$'), 'outcomes', 'icon_image', 'Invalid outcome index.'),
+    ]
+    nested_list_keys = {
+        'step_image': ('solution_steps', 'step_image', 'Invalid solution step index.'),
+        'step_images': ('solution_steps', 'step_image', 'Invalid solution step index.'),
+        'icon_image': ('outcomes', 'icon_image', 'Invalid outcome index.'),
+        'icon_images': ('outcomes', 'icon_image', 'Invalid outcome index.'),
+        'outcome_image': ('outcomes', 'icon_image', 'Invalid outcome index.'),
+        'outcome_images': ('outcomes', 'icon_image', 'Invalid outcome index.'),
+    }
+    uploaded_nested_indices = {'solution_steps': set(), 'outcomes': set()}
+
+    for raw_key in request.FILES.keys():
+        key = raw_key.strip()
+        if key in nested_list_keys:
+            list_field, attr_name, error_msg = nested_list_keys[key]
+            items = data.setdefault(list_field, [])
+            for index, uploaded_file in enumerate(request.FILES.getlist(raw_key)):
+                if index >= len(items) or not isinstance(items[index], dict):
+                    raise ValidationError({key: error_msg})
+                items[index][attr_name] = uploaded_file
+                uploaded_nested_indices[list_field].add(index)
+            data.pop(raw_key, None)
+            continue
+
+        uploaded_file = request.FILES[raw_key]
+        matched_nested = False
+        for pattern, list_field, attr_name, error_msg in nested_indexed_patterns:
+            match = pattern.fullmatch(key)
+            if match:
+                index = int(next(g for g in match.groups() if g is not None))
+                items = data.setdefault(list_field, [])
+                if index >= len(items) or not isinstance(items[index], dict):
+                    raise ValidationError({key: error_msg})
+                items[index][attr_name] = uploaded_file
+                uploaded_nested_indices[list_field].add(index)
+                data.pop(raw_key, None)
+                matched_nested = True
+                break
+        if not matched_nested:
+            data[key] = uploaded_file
+
+    preserved_step_images = {}
+    preserved_outcome_images = {}
+
+    if instance is not None:
+        top_level_image_fields = (
+            'og_image',
+            'banner_image',
+            'challenge_card_image',
+            'solution_card_image',
+            'product_illustration_image',
+        )
+        for field in top_level_image_fields:
+            if field in request.FILES or field not in data:
+                continue
+            val = data[field]
+            if val in ('', None, 'null'):
+                data[field] = None
+            else:
+                existing_file = getattr(instance, field)
+                existing_names = {existing_file.name} if existing_file and existing_file.name else set()
+                if _match_existing_image(val, existing_names):
+                    data.pop(field, None)
+
+        if 'solution_steps' in data:
+            existing_steps = {
+                s.id: s.step_image.name
+                for s in instance.solution_steps.all()
+                if s.step_image and s.step_image.name
+            }
+            preserved_step_images = _resolve_nested_images(
+                data['solution_steps'], existing_steps, 'step_image', uploaded_nested_indices['solution_steps']
+            )
+
+        if 'outcomes' in data:
+            existing_outcomes = {
+                o.id: o.icon_image.name
+                for o in instance.outcomes.all()
+                if o.icon_image and o.icon_image.name
+            }
+            preserved_outcome_images = _resolve_nested_images(
+                data['outcomes'], existing_outcomes, 'icon_image', uploaded_nested_indices['outcomes']
+            )
+
+    return data, preserved_step_images, preserved_outcome_images
+
+
+class CaseStudyCreateAPIView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def post(self, request):
+        try:
+            data, _, _ = _parse_case_study_payload(request)
+            serializer = CaseStudyCreateSerializer(data=data, context={'request': request})
+
+            if serializer.is_valid():
+                serializer.save()
+                return Response({'success': True, 'error': False, 'statuscode': 201, 'message': 'Case study created successfully.'}, status=status.HTTP_201_CREATED)
+            return Response({'success': False, 'error': True, 'statuscode': 400, 'message': 'Validation failed.', 'data': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+        except ValidationError as e:
+            return Response({'success': False, 'error': True, 'statuscode': 400, 'message': 'Validation failed.', 'data': e.detail}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            print(f"Error occurred: {e}")
+            return Response({'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def _get_case_study_with_related(**filters):
+    return (
+        models.CaseStudy.objects
+        .prefetch_related(
+            'counters',
+            'challenge_points',
+            'solution_steps__bullet_points',
+            'outcomes',
+            'tech_categories',
+        )
+        .filter(**filters)
+        .first()
+    )
+
+
+class CaseStudyAPIView(APIView):
+    """Fetch, update, or delete case studies."""
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request, pk=None):
+        try:
+            case_study_id = pk if pk is not None else request.query_params.get('id')
+
+            if case_study_id is not None and str(case_study_id).strip() != '':
+                try:
+                    case_study_id = int(case_study_id)
+                except (TypeError, ValueError):
+                    return Response(
+                        {'success': False, 'error': True, 'statuscode': 400, 'message': 'Invalid case study ID.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                case_study = _get_case_study_with_related(pk=case_study_id)
+                if not case_study:
+                    return Response(
+                        {'success': False, 'error': True, 'statuscode': 404, 'message': 'Case study not found.'},
+                        status=status.HTTP_404_NOT_FOUND,
+                    )
+
+                serializer = CaseStudyCreateSerializer(case_study, context={'request': request})
+                return Response(
+                    {
+                        'success': True,
+                        'error': False,
+                        'statuscode': 200,
+                        'message': 'Case study details fetched successfully.',
+                        'data': serializer.data,
+                    },
+                    status=status.HTTP_200_OK,
+                )
+
+            raw_page = request.query_params.get('page') or request.query_params.get('page_number') or 1
+            raw_page_size = (
+                request.query_params.get('page_size')
+                or request.query_params.get('limit')
+                or request.query_params.get('row_size')
+                or 10
+            )
+
+            try:
+                page = int(raw_page)
+                page_size = int(raw_page_size)
+            except (TypeError, ValueError):
+                return Response(
+                    {'success': False, 'error': True, 'statuscode': 400, 'message': 'Invalid pagination parameters.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if page < 1 or page_size < 1:
+                return Response(
+                    {'success': False, 'error': True, 'statuscode': 400, 'message': 'page and page_size must be greater than 0.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            page_size = min(page_size, 100)
+            offset = (page - 1) * page_size
+
+            case_studies = models.CaseStudy.objects.only(
+                'id', 'main_title', 'slug', 'industry_value', 'status', 'updated_at'
+            ).order_by('-updated_at', '-id')
+
+            raw_status = request.query_params.get('status')
+            if raw_status is not None:
+                status_val = raw_status.strip().lower()
+                if status_val in ('', 'all'):
+                    pass
+                elif status_val in ('true', '1', 'published', 'active'):
+                    case_studies = case_studies.filter(status=True)
+                elif status_val in ('false', '0', 'draft', 'unpublished', 'inactive'):
+                    case_studies = case_studies.filter(status=False)
+                else:
+                    return Response(
+                        {'success': False, 'error': True, 'statuscode': 400, 'message': 'Invalid status filter.'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            search = (request.query_params.get('search') or request.query_params.get('q') or '').strip()
+            if search:
+                case_studies = case_studies.filter(
+                    Q(main_title__icontains=search)
+                    | Q(slug__icontains=search)
+                    | Q(industry_value__icontains=search)
+                )
+
+            total_count = case_studies.count()
+            total_pages = (total_count + page_size - 1) // page_size if total_count else 0
+            paginated_qs = case_studies[offset:offset + page_size]
+
+            serializer = CaseStudyListSerializer(paginated_qs, many=True)
+            return Response(
+                {
+                    'success': True,
+                    'error': False,
+                    'statuscode': 200,
+                    'message': 'Case study list fetched successfully.',
+                    'data': serializer.data,
+                    'pagination': {
+                        'total_count': total_count,
+                        'total_pages': total_pages,
+                        'current_page': page,
+                        'page_size': page_size,
+                        'has_next': page < total_pages,
+                        'has_previous': page > 1 and total_pages > 0,
+                    },
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            print(f"Error occurred: {e}")
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def put(self, request, pk=None):
+        return _update_case_study(request, pk=pk, partial=False)
+
+    def patch(self, request, pk=None):
+        return _update_case_study(request, pk=pk, partial=True)
+
+    def delete(self, request, pk=None):
+        return _delete_case_study(request, pk=pk)
+
+
+def _collect_case_study_images(case_study):
+    """Collect (storage, file_name) pairs for all images on a case study and its children."""
+    images = []
+    top_level_fields = (
+        'og_image',
+        'banner_image',
+        'challenge_card_image',
+        'solution_card_image',
+        'product_illustration_image',
+    )
+    for field_name in top_level_fields:
+        field_file = getattr(case_study, field_name)
+        if field_file and field_file.name:
+            images.append((field_file.storage, field_file.name))
+
+    for step in case_study.solution_steps.all():
+        if step.step_image and step.step_image.name:
+            images.append((step.step_image.storage, step.step_image.name))
+
+    for outcome in case_study.outcomes.all():
+        if outcome.icon_image and outcome.icon_image.name:
+            images.append((outcome.icon_image.storage, outcome.icon_image.name))
+
+    return images
+
+
+def _delete_storage_files(files):
+    """Delete collected files from Django media storage."""
+    for storage, file_name in files:
+        try:
+            if file_name and storage.exists(file_name):
+                storage.delete(file_name)
+        except Exception as e:
+            print(f"Error deleting file {file_name}: {e}")
+
+
+def _delete_case_study(request, pk=None):
+    """Delete a CaseStudy by ID and remove its associated media files after commit."""
+    try:
+        raw_id = pk if pk is not None else request.query_params.get('id')
+        if (raw_id is None or str(raw_id).strip() == '') and isinstance(request.data, dict):
+            raw_id = request.data.get('id')
+
+        if raw_id is None or str(raw_id).strip() == '':
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 400, 'message': 'Case study ID is required.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            case_study_id = int(raw_id)
+        except (TypeError, ValueError):
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 400, 'message': 'Invalid case study ID.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        case_study = (
+            models.CaseStudy.objects
+            .prefetch_related('solution_steps', 'outcomes')
+            .filter(pk=case_study_id)
+            .first()
+        )
+        if not case_study:
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 404, 'message': 'Case study not found.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        images_to_delete = _collect_case_study_images(case_study)
+
+        with transaction.atomic():
+            case_study.delete()
+            transaction.on_commit(lambda: _delete_storage_files(images_to_delete))
+
+        return Response(
+            {
+                'success': True,
+                'error': False,
+                'statuscode': 200,
+                'message': 'Case study deleted successfully.',
+            },
+            status=status.HTTP_200_OK,
+        )
+    except Exception as e:
+        print(f"Error occurred: {e}")
+        return Response(
+            {'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+def _extract_case_study_id(request, pk=None):
+    """Extract CaseStudy ID from path, query params, or request body."""
+    raw_id = pk if pk is not None else request.query_params.get('id')
+    if (raw_id is None or str(raw_id).strip() == '') and isinstance(request.data, dict):
+        raw_id = request.data.get('id')
+
+    if raw_id is None or str(raw_id).strip() == '':
+        return None, Response(
+            {'success': False, 'error': True, 'statuscode': 400, 'message': 'Case study ID is required.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        return int(raw_id), None
+    except (TypeError, ValueError):
+        return None, Response(
+            {'success': False, 'error': True, 'statuscode': 400, 'message': 'Invalid case study ID.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
+def _update_case_study(request, pk=None, partial=False):
+    """Update a CaseStudy by ID with full nested data and clean up replaced/removed images."""
+    try:
+        case_study_id, error_response = _extract_case_study_id(request, pk=pk)
+        if error_response is not None:
+            return error_response
+
+        case_study = (
+            models.CaseStudy.objects
+            .prefetch_related(
+                'counters',
+                'challenge_points',
+                'solution_steps__bullet_points',
+                'outcomes',
+                'tech_categories',
+            )
+            .filter(pk=case_study_id)
+            .first()
+        )
+        if not case_study:
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 404, 'message': 'Case study not found.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        old_images = _collect_case_study_images(case_study)
+        data, preserved_step_images, preserved_outcome_images = _parse_case_study_payload(
+            request, instance=case_study
+        )
+
+        serializer = CaseStudyCreateSerializer(
+            instance=case_study,
+            data=data,
+            partial=partial,
+            context={
+                'request': request,
+                'preserved_step_images': preserved_step_images,
+                'preserved_outcome_images': preserved_outcome_images,
+            },
+        )
+
+        if serializer.is_valid():
+            with transaction.atomic():
+                updated_case_study = serializer.save()
+                refreshed = (
+                    models.CaseStudy.objects
+                    .prefetch_related(
+                        'counters',
+                        'challenge_points',
+                        'solution_steps__bullet_points',
+                        'outcomes',
+                        'tech_categories',
+                    )
+                    .get(pk=updated_case_study.pk)
+                )
+                new_image_names = {
+                    file_name for _, file_name in _collect_case_study_images(refreshed)
+                }
+                obsolete_images = [
+                    (storage, file_name)
+                    for storage, file_name in old_images
+                    if file_name not in new_image_names
+                ]
+                if obsolete_images:
+                    transaction.on_commit(lambda: _delete_storage_files(obsolete_images))
+
+            return Response(
+                {
+                    'success': True,
+                    'error': False,
+                    'statuscode': 200,
+                    'message': 'Case study updated successfully.',
+                    'data': CaseStudyCreateSerializer(refreshed, context={'request': request}).data,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        return Response(
+            {'success': False, 'error': True, 'statuscode': 400, 'message': 'Validation failed.', 'data': serializer.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except ValidationError as e:
+        return Response(
+            {'success': False, 'error': True, 'statuscode': 400, 'message': 'Validation failed.', 'data': e.detail},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except Exception as e:
+        print(f"Error occurred: {e}")
+        return Response(
+            {'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+class CaseStudyEditAPIView(APIView):
+    """Edit a case study (full or partial) with images and nested sections."""
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def put(self, request, pk=None):
+        return _update_case_study(request, pk=pk, partial=False)
+
+    def patch(self, request, pk=None):
+        return _update_case_study(request, pk=pk, partial=True)
+
+    def post(self, request, pk=None):
+        return _update_case_study(request, pk=pk, partial=True)
+
+
+class CaseStudyActiveListAPIView(APIView):
+    """Fetch all active case studies (status=True) with only id, main_title, and slug without pagination."""
+
+    def get(self, request):
+        try:
+            case_studies = (
+                models.CaseStudy.objects
+                .filter(status=True)
+                .only('id', 'main_title', 'slug')
+                .order_by('-updated_at', '-id')
+            )
+            serializer = CaseStudyDropdownSerializer(case_studies, many=True)
+            return Response(
+                {
+                    'success': True,
+                    'error': False,
+                    'statuscode': 200,
+                    'message': 'Active case study list fetched successfully.',
+                    'data': serializer.data,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            print(f"Error occurred: {e}")
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class CaseStudyDetailBySlugAPIView(APIView):
+    """Fetch full case study details by slug."""
+
+    def get(self, request, slug=None):
+        try:
+            lookup_slug = (slug if slug is not None else request.query_params.get('slug') or '').strip()
+            if not lookup_slug:
+                return Response(
+                    {'success': False, 'error': True, 'statuscode': 400, 'message': 'Case study slug is required.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            case_study = _get_case_study_with_related(slug=lookup_slug)
+            if not case_study:
+                return Response(
+                    {'success': False, 'error': True, 'statuscode': 404, 'message': 'Case study not found.'},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            serializer = CaseStudyCreateSerializer(case_study, context={'request': request})
+            return Response(
+                {
+                    'success': True,
+                    'error': False,
+                    'statuscode': 200,
+                    'message': 'Case study details fetched successfully.',
+                    'data': serializer.data,
+                },
+                status=status.HTTP_200_OK,
+            )
+        except Exception as e:
+            print(f"Error occurred: {e}")
+            return Response(
+                {'success': False, 'error': True, 'statuscode': 500, 'message': 'Something went wrong.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
