@@ -90,12 +90,22 @@ WSGI_APPLICATION = 'icode49_site.wsgi.application'
 #     }
 # }
 
+# DATABASES = {
+#     'default': {
+#         'ENGINE': 'django.db.backends.postgresql',
+#         'NAME': 'icode49_site',
+#         'USER':'admin',
+#         'PASSWORD':'india@1234',
+#         'HOST':'localhost',
+#     }
+# }
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': 'icode49_site',
-        'USER':'admin',
-        'PASSWORD':'india@1234',
+        'USER':'postgres',
+        'PASSWORD':'1234',
         'HOST':'localhost',
     }
 }

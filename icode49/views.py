@@ -21,12 +21,14 @@ from .serializer import AdminRightSerializer, AdminUserSerializer, BlogCategoryS
     UaeTestimonialDetailSerializer, UAEContactUsSerializer, UaePageLinkOGDataSerializer, CaseStudyCreateSerializer, CaseStudyListSerializer, CaseStudyDropdownSerializer
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Value
 from django.core.mail.backends.smtp import EmailBackend
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
+from icode49.custom_pagination.pagination import CustomPagination
+from django.db.models.functions import Coalesce, Concat
 
 
 
@@ -286,12 +288,39 @@ def get_ip_details(request):
 @csrf_exempt
 def all_contact_us_data(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+        search = str(request_data.get('search', '') or '').strip()
+
         get_all_contact = models.ContactUs.objects.all()
-        serialiser = ContactUsSerializer(get_all_contact, many=True)
+
+        if search:
+            get_all_contact = get_all_contact.annotate(
+                full_name=Concat(
+                    Coalesce('firstname', Value('')),
+                    Value(' '),
+                    Coalesce('lastname', Value('')),
+                )
+            ).filter(
+                Q(full_name__icontains=search) |
+                Q(firstname__icontains=search) |
+                Q(lastname__icontains=search) |
+                Q(email__icontains=search) |
+                Q(mobile_number__icontains=search) |
+                Q(message__icontains=search)
+            )
+
+        pagination_list = CustomPagination(get_all_contact, page_number=page_number, page_size=page_size)
+
+        page_items = pagination_list.get_paginated_data()
+        data = ContactUsSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
         res = {
             'statuscode' : 200,
             "status":"true",
-            'data': serialiser.data   
+            'data': data,
+            'pagination': pagination,   
             }
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
@@ -531,12 +560,45 @@ def admin_login(request):
 @csrf_exempt
 def all_blog_list(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+        search = str(request_data.get('search', '') or '').strip()
+        status = str(request_data.get('status', '') or '').strip()
+
         get_all_blog = models.BlogDetail.objects.all()
-        serialiser = BlogListSerializer(get_all_blog, many=True)
+        if status:
+            if status not in ('Active', 'Inactive'):
+                return HttpResponse(
+                    JSONRenderer().render({
+                        'statuscode': 400,
+                        'status': 'false',
+                        'message': "status must be 'Active' or 'Inactive'",
+                    }),
+                    content_type='application/json',
+                    status=400,
+                )
+            get_all_blog = get_all_blog.filter(status__iexact=status)
+
+        if search:
+            get_all_blog = get_all_blog.filter(
+                Q(title__icontains=search) |
+                Q(author__icontains=search) |
+                Q(slug__icontains=search) |
+                Q(seo_title__icontains=search) |
+                Q(seo_keywords__icontains=search)
+            )
+        pagination_list = CustomPagination(get_all_blog, page_number=page_number, page_size=page_size)
+
+        page_items = pagination_list.get_paginated_data()
+        data = BlogDetailSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
+
         res = {
             'statuscode' : 200,
             "status":"true",
-            'data': serialiser.data   
+            'data': data,
+            'pagination':pagination   
             }
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
@@ -940,12 +1002,43 @@ def portfolio_update(request):
 @csrf_exempt
 def all_portfolio_list(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+        search = str(request_data.get('search', '') or '').strip()
+        status = str(request_data.get('status', '') or '').strip()
+
         all_portfolio = models.PortfolioDetail.objects.all().order_by('-id')
-        serialiser = PortfolioDetailSerializer(all_portfolio, many=True)
+        if status:
+            if status.lower() not in ('active', 'inactive'):
+                return HttpResponse(
+                    JSONRenderer().render({
+                        'statuscode': 400,
+                        'status': 'false',
+                        'message': "status must be 'Active' or 'Inactive'",
+                    }),
+                    content_type='application/json',
+                    status=400,
+                )
+            all_portfolio = all_portfolio.filter(status__iexact=status)
+
+        if search:
+            all_portfolio = all_portfolio.filter(
+                Q(title__icontains=search) |
+                Q(slug__icontains=search) |
+                Q(project_duration__icontains=search) |
+                Q(website_link__icontains=search)
+            )
+        pagination_list = CustomPagination(all_portfolio, page_number=page_number, page_size=page_size)
+
+        page_items = pagination_list.get_paginated_data()
+        data = PortfolioDetailSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
         res = {
             'statuscode' : 200,
             "status":"true",
-            'data': serialiser.data   
+            'data': data,
+            'pagination': pagination, 
             }
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
@@ -982,16 +1075,24 @@ def portfolio_list_by_category(request):
         stream = io.BytesIO(json_data)
         python_data = JSONParser().parse(stream)
         category = python_data.get('category')
+        page_number = int(python_data.get('page_number', 1))
+        page_size = int(python_data.get('page_size', 10))
         check_category = models.PortfolioCategory.objects.filter(id = category).count()
         if check_category == 1:
 
             all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(category = category, is_featured = False).order_by('-id')
-            serialiser = PortfolioListSerializer(all_portfolio, many=True)
+            pagination_list = CustomPagination(all_portfolio, page_number=page_number, page_size=page_size)
+
+            page_items = pagination_list.get_paginated_data()
+            data = PortfolioListSerializer(page_items, many=True).data
+            pagination = pagination_list.get_pagination_response()
+
             res = {
                 'statuscode' : 200,
                 "status":"true",
-                'data': serialiser.data   
-                }
+                'data': data,
+                'pagination':pagination   
+            }
             json_data = JSONRenderer().render(res)
             return HttpResponse(json_data, content_type= 'application/json')
         else:
@@ -1007,26 +1108,46 @@ def portfolio_list_by_category(request):
 @csrf_exempt
 def blog_list(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+
         get_all_blog = models.BlogDetail.objects.filter(status='Active').order_by('-id')
-        serialiser = BlogDetailSerializer(get_all_blog, many=True)
+        pagination_list = CustomPagination(get_all_blog, page_number=page_number, page_size=page_size)
+
+        page_items = pagination_list.get_paginated_data()
+        data = BlogDetailSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
+
         res = {
-            'statuscode' : 200,
-            "status":"true",
-            'data': serialiser.data   
-            }
+            'status': 'true',
+            'statuscode': 200,
+            'data': data,
+            'pagination': pagination,
+        }
         json_data = JSONRenderer().render(res)
-        return HttpResponse(json_data, content_type= 'application/json')
+        return HttpResponse(json_data, content_type='application/json')
 
 @csrf_exempt
 def portfolio_list(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+
         all_portfolio = models.PortfolioDetail.objects.select_related('category', 'case_study').filter(status = 'Active', is_featured = False).order_by('set_sequence')
+        pagination_list = CustomPagination(all_portfolio, page_number=page_number, page_size=page_size)
         # print(all_portfolio, 'all_portfolio')
-        serialiser = PortfolioListSerializer(all_portfolio, many=True)
+
+        page_items = pagination_list.get_paginated_data()
+        data = PortfolioListSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
+
         res = {
             'statuscode' : 200,
             "status":"true",
-            'data': serialiser.data   
+            'data': data,
+            'pagination': pagination,
             }
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
@@ -1591,12 +1712,42 @@ def active_blog_list(request):
 @csrf_exempt
 def all_faq_list(request):
     if request.method == 'POST':
+        request_data = json.loads(request.body) if request.body else {}
+        page_number = int(request_data.get('page_number', 1))
+        page_size = int(request_data.get('page_size', 10))
+        search = str(request_data.get('search', '') or '').strip()
+        status = str(request_data.get('status', '') or '').strip()
+
         faq_list = models.FAQDetail.objects.all().order_by('-id')
-        serialiser = FAQDetailSerializer(faq_list, many=True)
+        if status:
+            if status.lower() not in ('active', 'inactive'):
+                return HttpResponse(
+                    JSONRenderer().render({
+                        'statuscode': 400,
+                        'status': 'false',
+                        'message': "status must be 'Active' or 'Inactive'",
+                    }),
+                    content_type='application/json',
+                    status=400,
+                )
+            faq_list = faq_list.filter(status__iexact=status)
+
+        if search:
+            faq_list = faq_list.filter(
+                Q(question__icontains=search) |
+                Q(answer__icontains=search) |
+                Q(blog__title__icontains=search)
+            )
+        pagination_list = CustomPagination(faq_list, page_number=page_number, page_size=page_size)
+
+        page_items = pagination_list.get_paginated_data()
+        data = FAQDetailSerializer(page_items, many=True).data
+        pagination = pagination_list.get_pagination_response()
         res = {
             'statuscode' : 200,
             "status":"true",
-            'data': serialiser.data   
+            'data': data,
+            'pagination': pagination,
             }
         json_data = JSONRenderer().render(res)
         return HttpResponse(json_data, content_type= 'application/json')
